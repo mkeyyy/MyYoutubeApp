@@ -37,6 +37,7 @@ dependencies:
   google_sign_in: ^6.1.6
   # The official Google API package for Dart
   googleapis: ^11.4.0
+  http: ^1.1.0
   # To securely store credentials (optional, but recommended)
   flutter_secure_storage: ^9.0.0
 

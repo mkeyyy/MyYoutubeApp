@@ -1,8 +1,26 @@
 import 'package:flutter/material.dart';
 
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:googleapis/youtube/v3.dart' as youtube;
+import 'package:http/http.dart' as http;
+
+import 'googleauthclient.dart'; // Need to import this for the custom client
+
 void main() {
   runApp(const MyApp());
 }
+
+// The scope required to read the user's private YouTube data (liked videos).
+List<String> _scopes = <String>[
+  youtube.YouTubeApi.youtubeReadonlyScope,
+];
+
+// Initialize Google Sign-In with the required scope
+final GoogleSignIn _googleSignIn = GoogleSignIn(
+  scopes: _scopes,
+  // You might need to specify the serverClientId if you created a Web Client ID
+  // serverClientId: 'YOUR_WEB_CLIENT_ID_FROM_GCP',
+);
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -31,95 +49,127 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         useMaterial3: true,
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: LikedVideosScreen(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
+class LikedVideosScreen extends StatefulWidget {
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  _LikedVideosScreenState createState() => _LikedVideosScreenState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+Future<List<youtube.PlaylistItem>> fetchLikedVideos(
+    GoogleSignInAccount account) async {
+  // 1. Get the authentication headers (contains the Bearer token)
+  final authHeaders = await account.authHeaders;
 
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
+  // 2. Create the authenticated HTTP client
+  final client = GoogleAuthClient(authHeaders);
+
+  // 3. Create the YouTube API service instance
+  final youtubeApi = youtube.YouTubeApi(client);
+
+  try {
+    // 4. Query the 'playlistItems' endpoint
+    final response = await youtubeApi.playlistItems.list(
+      // We need snippet (title, thumbnail) and contentDetails (video ID)
+      ['snippet', 'contentDetails'],
+
+      // 'LL' is the fixed ID for the currently logged-in user's "Liked videos" playlist
+      playlistId: 'LL',
+
+      maxResults: 25, // Fetch 25 videos at a time (max 50)
+    );
+
+    // 5. Extract and return the list of items
+    return response.items ?? [];
+  } catch (e) {
+    print("Error fetching liked videos: $e");
+    return [];
+  } finally {
+    // Clean up the client
+    client.close();
   }
+}
+
+Future<GoogleSignInAccount?> signInUser() async {
+  try {
+    // Attempt to sign in silently first (if already authorized)
+    GoogleSignInAccount? account = await _googleSignIn.signInSilently();
+
+    // If silent sign-in fails, prompt the user
+    if (account == null) {
+      account = await _googleSignIn.signIn();
+    }
+    return account;
+  } catch (error) {
+    print("Error signing in: $error");
+    return null;
+  }
+}
+
+class _LikedVideosScreenState extends State<LikedVideosScreen> {
+  bool _isLoading = false;
+  List<youtube.PlaylistItem> _videos = [];
+  String _statusMessage = 'Sign in to load liked videos.';
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
     return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
+      appBar: AppBar(title: Text('My Liked Videos')),
       body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            const Text(
-              'You have pushed the button this many times:',
-            ),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
-        ),
+        child: _isLoading
+            ? CircularProgressIndicator()
+            : _videos.isEmpty
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(_statusMessage),
+                      ElevatedButton(
+                        onPressed: _loadVideos,
+                        child: Text('Sign In with Google'),
+                      ),
+                    ],
+                  )
+                : ListView.builder(
+                    itemCount: _videos.length,
+                    itemBuilder: (context, index) {
+                      final video = _videos[index];
+                      return ListTile(
+                        title: Text(video.snippet?.title ?? 'No Title'),
+                        subtitle: Text(
+                            video.snippet?.channelTitle ?? 'Unknown Channel'),
+                        // You can load thumbnails here using video.snippet?.thumbnails?.default_?.url
+                      );
+                    },
+                  ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ), // This trailing comma makes auto-formatting nicer for build methods.
     );
+  }
+
+  void _loadVideos() async {
+    setState(() {
+      _isLoading = true;
+      _statusMessage = 'Signing in...';
+    });
+
+    final account = await signInUser();
+
+    if (account != null) {
+      setState(() {
+        _statusMessage = 'Fetching videos...';
+      });
+      _videos = await fetchLikedVideos(account);
+      if (_videos.isEmpty) {
+        _statusMessage = 'No liked videos found or API error.';
+      }
+    } else {
+      _statusMessage = 'Authentication failed. Please try again.';
+    }
+
+    setState(() {
+      _isLoading = false;
+    });
   }
 }
