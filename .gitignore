@@ -1,0 +1,7 @@
+/.dart_tool/
+/.idea/
+/build/
+.DS_Store
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
