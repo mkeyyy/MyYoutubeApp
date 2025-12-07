@@ -1,25 +1,28 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/youtube/v3.dart' as youtube;
-import 'package:http/http.dart' as http;
 
-import 'googleauthclient.dart'; // Need to import this for the custom client
+import 'googleauthclient.dart';
 
 void main() {
   runApp(const MyApp());
 }
 
-// The scope required to read the user's private YouTube data (liked videos).
 List<String> _scopes = <String>[
   youtube.YouTubeApi.youtubeReadonlyScope,
+  "email"
 ];
 
-// Initialize Google Sign-In with the required scope
 final GoogleSignIn _googleSignIn = GoogleSignIn(
   scopes: _scopes,
   // You might need to specify the serverClientId if you created a Web Client ID
-  // serverClientId: 'YOUR_WEB_CLIENT_ID_FROM_GCP',
+  serverClientId:
+      "592534218426-umk50t4llo3v301fku02ti65ube5ku5c.apps.googleusercontent.com",
+  // clientId:
+  //     '592534218426-djt78ne5jq8ire7g0m02ho8ff7gkcesh.apps.googleusercontent.com',
 );
 
 class MyApp extends StatelessWidget {
@@ -79,10 +82,15 @@ Future<List<youtube.PlaylistItem>> fetchLikedVideos(
       // 'LL' is the fixed ID for the currently logged-in user's "Liked videos" playlist
       playlistId: 'LL',
 
-      maxResults: 25, // Fetch 25 videos at a time (max 50)
+      maxResults: 50, // Fetch 25 videos at a time (max 50)
     );
 
     // 5. Extract and return the list of items
+    const JsonEncoder encoder = JsonEncoder.withIndent('  ');
+
+    // 2. Encode the Map into a formatted JSON string
+    final String prettyJsonString = encoder.convert(response.items);
+    print(">>>>>>>>>>prettyJsonString===>"+prettyJsonString);
     return response.items ?? [];
   } catch (e) {
     print("Error fetching liked videos: $e");
