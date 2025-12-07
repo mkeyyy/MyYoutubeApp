@@ -86,11 +86,9 @@ Future<List<youtube.PlaylistItem>> fetchLikedVideos(
     );
 
     // 5. Extract and return the list of items
-    const JsonEncoder encoder = JsonEncoder.withIndent('  ');
 
-    // 2. Encode the Map into a formatted JSON string
-    final String prettyJsonString = encoder.convert(response.items);
-    print(">>>>>>>>>>prettyJsonString===>"+prettyJsonString);
+    printWrapped(response.items);
+    print(response.items?.length);
     return response.items ?? [];
   } catch (e) {
     print("Error fetching liked videos: $e");
@@ -99,6 +97,20 @@ Future<List<youtube.PlaylistItem>> fetchLikedVideos(
     // Clean up the client
     client.close();
   }
+}
+
+void printWrapped(dynamic text) {
+  const JsonEncoder encoder = JsonEncoder.withIndent('  ');
+
+  // 2. Encode the Map into a formatted JSON string
+  final String prettyJsonString = encoder.convert(text);
+  // Set the chunk size for each log entry (e.g., 800 characters)
+  final pattern = RegExp('.{1,800}');
+
+  // Use the pattern to find chunks of the string and print them.
+  pattern
+      .allMatches(prettyJsonString)
+      .forEach((match) => print('>>>>>>>>>>>>>PRINT==>${match.group(0)}'));
 }
 
 Future<GoogleSignInAccount?> signInUser() async {
@@ -140,7 +152,7 @@ class _LikedVideosScreenState extends State<LikedVideosScreen> {
                       ),
                     ],
                   )
-                : ListView.builder(
+                : ListView.separated(
                     itemCount: _videos.length,
                     itemBuilder: (context, index) {
                       final video = _videos[index];
@@ -148,7 +160,20 @@ class _LikedVideosScreenState extends State<LikedVideosScreen> {
                         title: Text(video.snippet?.title ?? 'No Title'),
                         subtitle: Text(
                             video.snippet?.channelTitle ?? 'Unknown Channel'),
+                        leading: Image.network(
+                            video.snippet?.thumbnails?.default_?.url ?? ''),
                         // You can load thumbnails here using video.snippet?.thumbnails?.default_?.url
+                      );
+                    },
+                    separatorBuilder: (BuildContext context, int index) {
+                      return const Divider(
+                        color: Colors.grey,
+                        height: 1,
+                        // The thickness of the Divider line itself
+                        thickness: 1,
+                        indent: 16,
+                        // Optional: Indent from the left
+                        endIndent: 16, // Optional: Indent from the right
                       );
                     },
                   ),
